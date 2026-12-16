@@ -1,11 +1,12 @@
 # 📅 Feriados & Dias Úteis Pro API • Calendário Nacional, Estadual, Municipal e Bancário
 
-> **API e SDK oficial na borda Cloudflare Anycast (<2ms) para feriados nacionais, estaduais e municipais do Brasil, contagem de dias úteis (civil e bancário ANBIMA), cálculo de prazos e vencimentos, feriados prolongados e calendário `.ics`.**
+> **API e SDK no Cloudflare Workers para feriados nacionais, estaduais e municipais do Brasil, contagem de dias úteis (civil e bancário ANBIMA), cálculo de prazos e vencimentos, feriados prolongados e calendário `.ics`.**
 
-[![Status](https://img.shields.io/badge/Status-Produção%20Tier--1-success.svg)](#)
-[![Infra](https://img.shields.io/badge/Infra-Cloudflare%20Workers%20Anycast-orange.svg)](#)
-[![Offline](https://img.shields.io/badge/Dados-100%25%20Offline-blue.svg)](#)
-[![License](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
+[![CI](https://github.com/clepta2/feriados-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/clepta2/feriados-pro/actions/workflows/ci.yml)
+[![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange.svg)](#)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/Version-1.0.0-informational.svg)](package.json)
 
 ---
 
@@ -33,15 +34,11 @@ Quando a resposta inclui feriados estaduais ou municipais, a API devolve o campo
 
 ---
 
-## 📦 Planos
+## 🛡️ Acesso e antiabuso
 
-| Plano | Limite RPM | Cota Diária | Prefixo de Chave |
-|---|---|---|---|
-| **Free / Sandbox** | 30 RPM | 500 req/dia | (sem chave) |
-| **Starter** | 60 RPM | 86.400 req/dia | `fer_start_` / `pnt_start_` |
-| **Pro** | 300 RPM | 250.000 req/dia | `fer_pro_` / `pnt_pro_` |
-| **Business** | 1.200 RPM | 1.000.000 req/dia | `fer_biz_` / `pnt_biz_` |
-| **Master Admin** | 3.000 RPM | Ilimitada | `fer_master_` / `pnt_master_` |
+- Leitura pública **sem chave obrigatória** em `https://feriados-pro-api.maputo2.workers.dev`.
+- Limite antiabuso de **120 requisições/minuto por IP**, cache de borda e `405` para métodos de escrita indevidos.
+- Chave falsa/prefixo inventado não eleva limite; escrita retorna `405` com `Allow: GET, HEAD, OPTIONS`.
 
 ---
 
@@ -56,7 +53,7 @@ Parâmetros comuns: `uf` (ex.: `SP`), `ibge` (ex.: `3550308`), `modo` (`civil` |
 | GET | `/api/feriados/data/:data` | Consulta uma data (`AAAA-MM-DD` ou `DD-MM-AAAA`) |
 | GET | `/api/feriados/proximos?quantidade=5` | Próximos feriados |
 | GET | `/api/feriados/dias-uteis?inicio=&fim=` | Conta dias úteis no intervalo (inclusivo) |
-| GET/POST | `/api/feriados/prazo?data=&dias=` | Soma N dias úteis (negativo para subtrair) |
+| GET | `/api/feriados/prazo?data=&dias=` | Soma N dias úteis (negativo para subtrair) |
 | GET | `/api/feriados/prolongados/:ano` | Feriados prolongados e pontes |
 | GET | `/api/feriados/:ano/calendario.ics` | Calendário iCalendar |
 | GET | `/api/feriados/cobertura` | UFs e municípios cobertos |
@@ -71,8 +68,6 @@ curl "https://feriados-pro-api.maputo2.workers.dev/api/feriados/prazo?data=2026-
 
 ```javascript
 import { FeriadosPro } from 'feriados-pro';
-
-FeriadosPro.configure({ apiKey: process.env.PONTE_API_KEY });
 
 const venc = await FeriadosPro.prazo('2026-11-18', 5, { modo: 'bancario' });
 console.log(venc.dataFinal); // 2026-11-26

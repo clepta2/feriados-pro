@@ -1,5 +1,5 @@
 /**
- * worker.js — Cloudflare Worker Anycast para Feriados & Dias Úteis Pro API
+ * worker.js — Cloudflare Worker para Feriados & Dias Úteis Pro API
  *
  * @license MIT
  * @see https://github.com/clepta2/feriados-pro
@@ -21,62 +21,35 @@ import {
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Max-Age': '86400',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'X-Ponte-Version': '3.0.0'
+  'X-Content-Type-Options': 'nosniff'
 };
 
-const PLANOS_CONFIG = {
-  free: { nome: 'Free / Sandbox', rpm: 30, cotaDiaria: 500 },
-  starter: { nome: 'Starter 86.400 (1 req/s)', rpm: 60, cotaDiaria: 86400 },
-  pro: { nome: 'Pro (5 req/s)', rpm: 300, cotaDiaria: 250000 },
-  business: { nome: 'Business (20 req/s)', rpm: 1200, cotaDiaria: 1000000 },
-  master: { nome: 'Master Admin (Bypass)', rpm: 3000, cotaDiaria: Infinity }
-};
-
-const PREFIXOS = [
-  ['master', ['fer_master_', 'pnt_master_']],
-  ['business', ['fer_biz_', 'pnt_biz_']],
-  ['pro', ['fer_pro_', 'pnt_pro_']],
-  ['starter', ['fer_start_', 'pnt_start_']]
-];
+// Antiabuso igual ao Worker publicado: leitura pública sem chave obrigatória,
+// limite único por IP e nenhuma chave/prefixo eleva o limite.
+const LIMITE_POR_MINUTO = 120;
+const CACHE_PUBLICO = 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400';
 
 const minuteBuckets = new Map();
-const dailyBuckets = new Map();
 const BOOT_TIME = Date.now();
 
-function resolverPlano(request, url) {
-  const auth = request.headers.get('Authorization') || '';
-  const token = (auth.startsWith('Bearer ') ? auth.slice(7) : (request.headers.get('x-api-key') || url.searchParams.get('key') || '')).trim();
-  if (!token) {
-    const ip = request.headers.get('cf-connecting-ip') || 'anonymous_ip';
-    return { plano: 'free', keyId: `ip_${ip}`, config: PLANOS_CONFIG.free };
-  }
-  for (const [plano, prefixos] of PREFIXOS) {
-    if (prefixos.some(p => token.startsWith(p))) return { plano, keyId: token, config: PLANOS_CONFIG[plano] };
-  }
-  return { plano: 'free', keyId: token, config: PLANOS_CONFIG.free };
-}
-
-function aplicarRateLimit(keyId, config) {
+function aplicarRateLimit(ip) {
   const now = Date.now();
-  let d = dailyBuckets.get(keyId);
-  if (!d || now > d.resetAt) { d = { count: 0, resetAt: now + 86400000 }; dailyBuckets.set(keyId, d); }
-  let m = minuteBuckets.get(keyId);
-  if (!m || now > m.resetAt) { m = { count: 0, resetAt: now + 60000 }; minuteBuckets.set(keyId, m); }
-  const isMaster = config.cotaDiaria === Infinity;
-  if (!isMaster && d.count >= config.cotaDiaria) {
-    return { ok: false, error: 'DAILY_LIMIT_EXCEEDED', message: `Cota diária excedida para o plano ${config.nome}.`, resetEmSegundos: Math.ceil((d.resetAt - now) / 1000) };
+  let m = minuteBuckets.get(ip);
+  if (!m || now > m.resetAt) {
+    m = { count: 0, resetAt: now + 60000 };
+    minuteBuckets.set(ip, m);
+    if (minuteBuckets.size > 10000) {
+      for (const [k, v] of minuteBuckets) if (now > v.resetAt) minuteBuckets.delete(k);
+    }
   }
-  if (!isMaster && m.count >= config.rpm) {
-    return { ok: false, error: 'RATE_LIMIT_EXCEEDED', message: `Limite de ${config.rpm} RPM excedido.`, resetEmSegundos: Math.ceil((m.resetAt - now) / 1000) };
+  if (m.count >= LIMITE_POR_MINUTO) {
+    return { ok: false, resetEmSegundos: Math.max(1, Math.ceil((m.resetAt - now) / 1000)) };
   }
-  d.count++; m.count++;
-  return { ok: true, rpmRestante: Math.max(0, config.rpm - m.count) };
+  m.count++;
+  return { ok: true, restante: Math.max(0, LIMITE_POR_MINUTO - m.count) };
 }
 
 function json(data, status = 200, extra = {}) {
@@ -86,12 +59,8 @@ function json(data, status = 200, extra = {}) {
   });
 }
 
-async function lerParametros(request, url) {
-  const p = Object.fromEntries(url.searchParams.entries());
-  if (request.method === 'POST') {
-    try { Object.assign(p, await request.json()); } catch (_) { /* corpo vazio ou inválido: usa só a query */ }
-  }
-  return p;
+function lerParametros(url) {
+  return Object.fromEntries(url.searchParams.entries());
 }
 
 function opcoesDe(p) {
@@ -111,19 +80,33 @@ export default {
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
 
-    const { plano, keyId, config } = resolverPlano(request, url);
-    const rate = aplicarRateLimit(keyId, config);
-    if (!rate.ok) return json(rate, 429, { 'Retry-After': String(rate.resetEmSegundos || 60) });
+    // API pública somente leitura: escrita não existe sem autorização.
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return json(
+        { ok: false, error: 'Método não permitido. API pública somente leitura: use GET.' },
+        405,
+        { Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' }
+      );
+    }
+
+    const ip = request.headers.get('cf-connecting-ip') || 'anonymous_ip';
+    const rate = aplicarRateLimit(ip);
+    if (!rate.ok) {
+      return json(
+        { ok: false, error: 'RATE_LIMIT_EXCEEDED', message: `Limite de ${LIMITE_POR_MINUTO} requisições/minuto por IP excedido.` },
+        429,
+        { 'Retry-After': String(rate.resetEmSegundos), 'Cache-Control': 'no-store', 'X-RateLimit-Limit': String(LIMITE_POR_MINUTO), 'X-RateLimit-Remaining': '0' }
+      );
+    }
 
     const rh = {
-      'x-feriados-plan': plano,
-      'x-feriados-ratelimit-limit': String(config.rpm),
-      'x-feriados-ratelimit-remaining': String(rate.rpmRestante),
-      'x-feriados-edge-latency': `${Math.max(1, Math.round(performance.now() - t0))}ms`
+      'X-RateLimit-Limit': String(LIMITE_POR_MINUTO),
+      'X-RateLimit-Remaining': String(rate.restante),
+      'Cache-Control': CACHE_PUBLICO
     };
 
     try {
-      const p = await lerParametros(request, url);
+      const p = lerParametros(url);
       const op = opcoesDe(p);
 
       if (path === '/' || path === '/health' || path === '/status' || path === '/api/feriados/health') {
@@ -131,9 +114,9 @@ export default {
           ok: true,
           servico: 'Feriados & Dias Úteis Pro API',
           versao: '1.0.0',
-          borda: 'Cloudflare Workers Anycast (<2ms)',
+          semChave: true,
+          limitePorMinutoPorIp: LIMITE_POR_MINUTO,
           uptimeSegundos: Math.floor((Date.now() - BOOT_TIME) / 1000),
-          planoAtivo: config.nome,
           hojeBrasilia: toIso(hojeBrasilia()),
           rotas: [
             'GET /api/feriados/:ano?uf=SP&ibge=3550308',
@@ -141,7 +124,7 @@ export default {
             'GET /api/feriados/data/:data',
             'GET /api/feriados/proximos?uf=SP&quantidade=5',
             'GET /api/feriados/dias-uteis?inicio=2026-01-01&fim=2026-12-31&uf=SP',
-            'GET|POST /api/feriados/prazo?data=2026-11-17&dias=15&modo=bancario',
+            'GET /api/feriados/prazo?data=2026-11-17&dias=15&modo=bancario',
             'GET /api/feriados/prolongados/:ano',
             'GET /api/feriados/:ano/calendario.ics',
             'GET /api/feriados/cobertura'
@@ -165,12 +148,12 @@ export default {
       }
 
       if (path === '/api/feriados/dias-uteis' || path === '/api/feriados/contar') {
-        if (!p.inicio || !p.fim) return json({ ok: false, erro: 'PARAMETROS_OBRIGATORIOS', mensagem: 'Informe "inicio" e "fim" (AAAA-MM-DD).' }, 400, rh);
+        if (!p.inicio || !p.fim) return json({ ok: false, erro: 'PARAMETROS_OBRIGATORIOS', mensagem: 'Informe "inicio" e "fim" (AAAA-MM-DD).' }, 400, { ...rh, 'Cache-Control': 'no-store' });
         return json(contarDiasUteis(p.inicio, p.fim, op), 200, rh);
       }
 
       if (path === '/api/feriados/prazo' || path === '/api/feriados/somar') {
-        if (p.dias === undefined) return json({ ok: false, erro: 'PARAMETROS_OBRIGATORIOS', mensagem: 'Informe "dias" (inteiro) e opcionalmente "data".' }, 400, rh);
+        if (p.dias === undefined) return json({ ok: false, erro: 'PARAMETROS_OBRIGATORIOS', mensagem: 'Informe "dias" (inteiro) e opcionalmente "data".' }, 400, { ...rh, 'Cache-Control': 'no-store' });
         return json(somarDiasUteis(p.data || hojeBrasilia(), parseInt(p.dias, 10), op), 200, rh);
       }
 
@@ -183,7 +166,7 @@ export default {
           headers: {
             'Content-Type': 'text/calendar; charset=utf-8',
             'Content-Disposition': `attachment; filename="feriados-${mIcs[1]}${op.uf ? '-' + op.uf.toLowerCase() : ''}.ics"`,
-            'Cache-Control': 'public, max-age=86400',
+            'Cache-Control': CACHE_PUBLICO,
             ...CORS_HEADERS,
             ...rh
           }
@@ -203,13 +186,13 @@ export default {
           totalFeriados: feriados.filter(f => f.tipo === 'feriado').length,
           ...(feriados.some(f => f.verificado === false) ? { aviso: AVISO_DADOS_NAO_VERIFICADOS } : {}),
           feriados
-        }, 200, { ...rh, 'Cache-Control': 'public, max-age=3600' });
+        }, 200, rh);
       }
 
-      return json({ ok: false, erro: 'ROTA_NAO_ENCONTRADA', mensagem: `Rota "${path}" não existe. Consulte GET /health.` }, 404, rh);
+      return json({ ok: false, erro: 'ROTA_NAO_ENCONTRADA', mensagem: `Rota "${path}" não existe. Consulte GET /health.` }, 404, { ...rh, 'Cache-Control': 'no-store' });
     } catch (e) {
-      if (e instanceof RangeError) return json({ ok: false, erro: 'PARAMETRO_INVALIDO', mensagem: e.message }, 400, rh);
-      return json({ ok: false, erro: 'ERRO_INTERNO', mensagem: 'Falha inesperada ao processar a requisição.' }, 500, rh);
+      if (e instanceof RangeError) return json({ ok: false, erro: 'PARAMETRO_INVALIDO', mensagem: e.message }, 400, { ...rh, 'Cache-Control': 'no-store' });
+      return json({ ok: false, erro: 'ERRO_INTERNO', mensagem: 'Falha inesperada ao processar a requisição.' }, 500, { ...rh, 'Cache-Control': 'no-store' });
     }
   }
 };
