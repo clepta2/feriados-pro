@@ -38,7 +38,7 @@ Quando a resposta inclui feriados estaduais ou municipais, a API devolve o campo
 
 - Leitura pública **sem chave obrigatória** em `https://feriados-pro-api.maputo2.workers.dev`.
 - Limite antiabuso de **120 requisições/minuto por IP**, cache de borda e `405` para métodos de escrita indevidos.
-- Chave falsa/prefixo inventado não eleva limite. Sem rota ponte.
+- Chave falsa/prefixo inventado não eleva limite; escrita retorna `405` com `Allow: GET, HEAD, OPTIONS`.
 
 ---
 
@@ -53,7 +53,7 @@ Parâmetros comuns: `uf` (ex.: `SP`), `ibge` (ex.: `3550308`), `modo` (`civil` |
 | GET | `/api/feriados/data/:data` | Consulta uma data (`AAAA-MM-DD` ou `DD-MM-AAAA`) |
 | GET | `/api/feriados/proximos?quantidade=5` | Próximos feriados |
 | GET | `/api/feriados/dias-uteis?inicio=&fim=` | Conta dias úteis no intervalo (inclusivo) |
-| GET/POST | `/api/feriados/prazo?data=&dias=` | Soma N dias úteis (negativo para subtrair) |
+| GET | `/api/feriados/prazo?data=&dias=` | Soma N dias úteis (negativo para subtrair) |
 | GET | `/api/feriados/prolongados/:ano` | Feriados prolongados e pontes |
 | GET | `/api/feriados/:ano/calendario.ics` | Calendário iCalendar |
 | GET | `/api/feriados/cobertura` | UFs e municípios cobertos |

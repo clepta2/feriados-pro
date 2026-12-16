@@ -139,13 +139,33 @@ await t('HTTP /api/feriados/data/20-11-2026', async () => {
   assert.equal(body.proximoDiaUtil, '2026-11-23');
 });
 
-await t('HTTP POST /api/feriados/prazo modo bancário', async () => {
-  const { body } = await call('/api/feriados/prazo', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: '2026-02-13', dias: 1, modo: 'bancario' })
-  });
+await t('HTTP GET /api/feriados/prazo modo bancário', async () => {
+  const { body } = await call('/api/feriados/prazo?data=2026-02-13&dias=1&modo=bancario');
   assert.equal(body.dataFinal, '2026-02-18');
+});
+
+await t('Antiabuso: PUT/DELETE/POST retornam 405 com Allow e no-store', async () => {
+  for (const method of ['PUT', 'DELETE', 'POST', 'PATCH']) {
+    const { res } = await call('/health', { method });
+    assert.equal(res.status, 405, method);
+    assert.equal(res.headers.get('Allow'), 'GET, HEAD, OPTIONS');
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  }
+});
+
+await t('Antiabuso: chave falsa não eleva o limite de 120/min por IP', async () => {
+  for (const init of [
+    { headers: { Authorization: 'Bearer fer_master_falso', 'cf-connecting-ip': '198.51.100.41' } },
+    { headers: { 'x-api-key': 'pnt_master_falso', 'cf-connecting-ip': '198.51.100.42' } }
+  ]) {
+    const { res, body } = await call('/health', init);
+    assert.equal(res.status, 200);
+    assert.equal(body.semChave, true);
+    assert.equal(res.headers.get('X-RateLimit-Limit'), '120');
+    assert.ok((res.headers.get('Cache-Control') || '').includes('s-maxage=86400'));
+  }
+  const viaQuery = await call('/health?key=fer_master_falso', { headers: { 'cf-connecting-ip': '198.51.100.43' } });
+  assert.equal(viaQuery.res.headers.get('X-RateLimit-Limit'), '120');
 });
 
 await t('HTTP .ics com Content-Type text/calendar', async () => {
