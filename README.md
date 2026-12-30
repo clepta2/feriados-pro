@@ -36,7 +36,7 @@ Quando a resposta inclui feriados estaduais ou municipais, a API devolve o campo
 
 ## 🛡️ Acesso e antiabuso
 
-- Leitura pública **sem chave obrigatória** em `https://feriados-pro-api.maputo2.workers.dev`.
+- Leitura pública **sem chave obrigatória** em `https://feriados-pro-api.lukbras847.workers.dev`.
 - Limite antiabuso de **120 requisições/minuto por IP**, cache de borda e `405` para métodos de escrita indevidos.
 - Chave falsa/prefixo inventado não eleva limite; escrita retorna `405` com `Allow: GET, HEAD, OPTIONS`.
 
@@ -59,7 +59,7 @@ Parâmetros comuns: `uf` (ex.: `SP`), `ibge` (ex.: `3550308`), `modo` (`civil` |
 | GET | `/api/feriados/cobertura` | UFs e municípios cobertos |
 
 ```bash
-curl "https://feriados-pro-api.maputo2.workers.dev/api/feriados/prazo?data=2026-11-18&dias=5&uf=SP"
+curl "https://feriados-pro-api.lukbras847.workers.dev/api/feriados/prazo?data=2026-11-18&dias=5&uf=SP"
 ```
 
 ---
