@@ -1,6 +1,6 @@
 # 📅 Feriados & Dias Úteis Pro API • Calendário Nacional, Estadual, Municipal e Bancário
 
-> **API e SDK no Cloudflare Workers para feriados nacionais, estaduais e municipais do Brasil, contagem de dias úteis (civil e bancário ANBIMA), cálculo de prazos e vencimentos, feriados prolongados e calendário `.ics`.**
+> **API e SDK no Cloudflare Workers para feriados nacionais, estaduais e municipais do Brasil, contagem de dias úteis (civil e bancário ANBIMA), cálculo de prazos e vencimentos e calendário `.ics`.**
 
 [![CI](https://github.com/clepta2/feriados-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/clepta2/feriados-pro/actions/workflows/ci.yml)
 [![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
@@ -17,8 +17,7 @@
 3. **Feriados estaduais** das 27 UFs e **municipais** das principais capitais (por código IBGE).
 4. **Dia útil civil ou bancário**: o modo `bancario` segue o calendário ANBIMA, que inclui Carnaval e Corpus Christi.
 5. **Prazos e vencimentos**: soma ou subtrai N dias úteis e lista os feriados pulados.
-6. **Feriados prolongados**: identifica fins de semana de 3 dias e "pontes" possíveis.
-7. **Calendário iCalendar (RFC 5545)** para assinar no Google Agenda, Outlook ou Apple.
+6. **Calendário iCalendar (RFC 5545)** para assinar no Google Agenda, Outlook ou Apple.
 
 ## ⚠️ Status dos dados
 
@@ -30,7 +29,7 @@
 | **Feriados municipais (14 capitais)** | **NÃO verificados** com a legislação municipal. Cada item sai com `verificado: false` |
 | Calendário bancário (ANBIMA) | Segue a regra de Carnaval e Corpus Christi; **não** foi comparado com a tabela publicada pela ANBIMA |
 
-Quando a resposta inclui feriados estaduais ou municipais, a API devolve o campo `aviso`. Não use esses dados para decisões legais ou financeiras sem confirmar na fonte oficial. Decretos extraordinários e feriados de outros municípios não são cobertos. Use `GET /api/feriados/cobertura` para ver a base.
+Quando a resposta inclui feriados estaduais ou municipais, a API devolve o campo `aviso`. Não use esses dados para decisões legais ou financeiras sem confirmar na fonte oficial. Decretos extraordinários e feriados de outros municípios não são cobertos.
 
 ---
 
@@ -44,22 +43,23 @@ Quando a resposta inclui feriados estaduais ou municipais, a API devolve o campo
 
 ## 🚀 Endpoints REST
 
-Parâmetros comuns: `uf` (ex.: `SP`), `ibge` (ex.: `3550308`), `modo` (`civil` | `bancario`).
+Parâmetros comuns: `uf` (ex.: `SP`) e `municipio` (código IBGE, ex.: `3550308`).
 
 | Método | Rota | Descrição |
 |---|---|---|
-| GET | `/api/feriados/:ano` | Lista feriados e pontos facultativos (`facultativos=false` para omitir) |
-| GET | `/api/feriados/hoje` | Diz se hoje (horário de Brasília) é dia útil |
-| GET | `/api/feriados/data/:data` | Consulta uma data (`AAAA-MM-DD` ou `DD-MM-AAAA`) |
-| GET | `/api/feriados/proximos?quantidade=5` | Próximos feriados |
-| GET | `/api/feriados/dias-uteis?inicio=&fim=` | Conta dias úteis no intervalo (inclusivo) |
-| GET | `/api/feriados/prazo?data=&dias=` | Soma N dias úteis (negativo para subtrair) |
-| GET | `/api/feriados/prolongados/:ano` | Feriados prolongados e pontes |
-| GET | `/api/feriados/:ano/calendario.ics` | Calendário iCalendar |
-| GET | `/api/feriados/cobertura` | UFs e municípios cobertos |
+| GET | `/api/feriados?ano=` | Lista os feriados do ano (aceita `uf`, `municipio` e `bancario`) |
+| GET | `/api/feriados/{ano}` | Feriados e pontos facultativos do ano (aceita `uf`, `municipio`, `bancario` e `formato`) |
+| GET | `/api/feriados/{ano}.ics` | Calendário iCalendar do ano |
+| GET | `/api/feriados/bancarios/{ano}` | Feriados bancários do ano |
+| GET | `/api/feriados/bancarios/{ano}.ics` | Calendário bancário em iCalendar |
+| GET | `/api/feriados/federal/{ano}` | Feriados e pontos facultativos federais do ano |
+| GET | `/api/feriados/dias-uteis?ano=&mes=` | Dias úteis do período (ou `?data=` para consultar um dia) |
+| GET | `/api/feriados/dias-uteis/{ano}` | Dias úteis do ano |
+| GET | `/api/feriados/proximos` | Próximos feriados |
+| GET | `/api/feriados/prazo-processual?inicio=&dias=` | Conta prazo processual em dias úteis (CPC); com `?data=` sozinho, diz se o dia conta |
 
 ```bash
-curl "https://feriados-pro-api.lukbras847.workers.dev/api/feriados/prazo?data=2026-11-18&dias=5&uf=SP"
+curl "https://feriados-pro-api.lukbras847.workers.dev/api/feriados/prazo-processual?inicio=2026-11-18&dias=5&uf=SP"
 ```
 
 ---
